@@ -201,7 +201,9 @@ async function start() {
     console.error(err);
     setStatus("error", "Engine failed to load");
     $("#overview .output").innerHTML = `<div class="empty-state"><strong>The analysis engine could not start</strong>
-      ${esc(err.message || err)}.<br>Check your internet connection and reload the page.</div>`;
+      ${esc(err.message || err)}.<br>Check your internet connection and reload the page.
+      If the site was just updated, press <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>R</kbd>
+      (<kbd>⌘</kbd>+<kbd>Shift</kbd>+<kbd>R</kbd> on a Mac) to skip old files saved by your browser.</div>`;
   }
 }
 

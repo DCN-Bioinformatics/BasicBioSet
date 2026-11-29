@@ -419,6 +419,23 @@ input[type="number"] { width: 96px; font-variant-numeric: tabular-nums; }
 }
 @keyframes spin { to { transform: rotate(360deg); } }
 
+/* Shown only if loading takes long, e.g. when the browser pairs this page with
+   an outdated cached app.js that fails before it can report anything. Pure
+   CSS on purpose: it must work even when the script is broken. */
+.reload-hint { font-size: 13px; opacity: 0; animation: appear .4s ease 15s forwards; }
+@keyframes appear { to { opacity: 1; } }
+
+kbd {
+  display: inline-block;
+  padding: 0 5px;
+  border: 1px solid var(--border);
+  border-bottom-width: 2px;
+  border-radius: 4px;
+  background: var(--surface-2);
+  color: var(--text);
+  font: 12px/1.6 var(--mono);
+}
+
 .out-head {
   display: flex;
   flex-wrap: wrap;
