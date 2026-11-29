@@ -62,6 +62,7 @@ class TestServeWeb(unittest.TestCase):
             try:
                 with urllib.request.urlopen(f"http://127.0.0.1:{port}/web/index.html", timeout=5) as r:
                     self.assertEqual(r.status, 200)
+                    self.assertEqual(r.headers["Cache-Control"], "no-cache")
             finally:
                 servers[0].shutdown()
                 t.join(5)

@@ -10,6 +10,7 @@ import json
 import os
 import tempfile
 
+import bioseq
 from bioseq import (
     AMINO_ACID_NAMES,
     CODON_TABLE,
@@ -107,7 +108,7 @@ def _orf_list(seq: str, min_orf: int) -> list[dict]:
 
 def info() -> str:
     """Static data the page needs once at start-up."""
-    return _ok(motifs=COMMON_MOTIFS, enzymes=RESTRICTION_ENZYMES)
+    return _ok(motifs=COMMON_MOTIFS, enzymes=RESTRICTION_ENZYMES, version=bioseq.__version__)
 
 
 def load_text(text: str) -> str:

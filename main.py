@@ -464,6 +464,12 @@ def menu(path: str, min_orf: int) -> None:
 # ------------------------------------------------------------------- web mode
 
 class QuietHandler(http.server.SimpleHTTPRequestHandler):
+    def end_headers(self):
+        # Make the browser revalidate every file, so an edited app.js or
+        # style.css is never paired with a cached copy from an older version.
+        self.send_header("Cache-Control", "no-cache")
+        super().end_headers()
+
     def log_message(self, format, *args):  # keep the terminal clean
         pass
 

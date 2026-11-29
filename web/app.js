@@ -8,18 +8,30 @@ const BIOSEQ_FILES = ["__init__.py", "fasta.py", "sequence.py", "motifs.py", "pr
 const SEQ_DISPLAY_LIMIT = 12000;   // longer sequences are shown truncated (copy/download stay full)
 const TABLE_ROW_LIMIT = 500;       // same idea for long tables
 
-const TOOL_FOR_TAB = {
-  overview: "basics", translation: "translation", orfs: "orfs", codons: "codons",
+// Every analysis is a <section> on one page. `tool` is the bridge tool behind it.
+const TOOL_FOR_SECTION = {
+  overview: "basics", quality: "quality", translation: "translation", orfs: "orfs", codons: "codons",
   motif: "motif", kmers: "kmers", composition: "composition", properties: "properties",
-  quality: "quality", report: "report",
+  report: "report",
 };
-const DATASET_TABS = ["quality", "report"];  // tabs about all records, not the selected one
+const SECTIONS = Object.keys(TOOL_FOR_SECTION);
+const DATASET_SECTIONS = ["quality", "report"];  // about all records, not the selected one
+const RECORD_SECTIONS = SECTIONS.filter(id => !DATASET_SECTIONS.includes(id));
+const CHART_SECTIONS = ["orfs", "motif", "composition", "quality"];  // redrawn when the width changes
+// Which sections each setting feeds, so changing one only redraws those.
+const AFFECTS = {
+  minOrf: ["orfs", "codons", "properties", "report"],
+  frame: ["translation"], toStop: ["translation"],
+  motif: ["motif"], k: ["kmers"], top: ["kmers"], window: ["composition"],
+  na: ["properties"], oligo: ["properties"],
+  trimQ: ["quality"], trimWindow: ["quality"], minLength: ["quality"],
+};
 const RECORD_LIST_LIMIT = 200;
+const NARROW = window.matchMedia("(max-width: 900px)");
 
 const state = {
   records: [],
   selected: null,
-  tab: "overview",
   minOrf: "30",
   frame: "1",
   toStop: false,
@@ -36,8 +48,14 @@ const state = {
 };
 
 let bridge = null;
-let copies = [];
-let downloads = {};
+// Copy texts and download makers, keyed by a running number; each section
+// owns its keys so redrawing one section frees only its own entries.
+const copies = {};
+const downloads = {};
+const ownedKeys = {};
+let nextKey = 0;
+// The section being drawn: head() and the charts read these.
+let current = { id: null, out: null, head: "" };
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
@@ -91,15 +109,26 @@ function saveFile(name, text, type) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+function ownKey() {
+  const key = String(nextKey++);
+  (ownedKeys[current.id] ||= []).push(key);
+  return key;
+}
+
 function copyButton(text, label = "Copy") {
-  copies.push(text);
-  return `<button class="small" data-copy="${copies.length - 1}">${label}</button>`;
+  const key = ownKey();
+  copies[key] = text;
+  return `<button class="small" data-copy="${key}">${label}</button>`;
 }
 
 function downloadButton(label, makeFile) {
-  const key = String(Object.keys(downloads).length);
+  const key = ownKey();
   downloads[key] = makeFile;
   return `<button class="small" data-download="${key}">${esc(label)}</button>`;
+}
+
+function chartWidth() {
+  return Math.max(300, Math.floor(current.out.clientWidth - 40));
 }
 
 function flash(button, text) {
@@ -137,12 +166,11 @@ async function fetchText(path) {
 
 async function start() {
   bindEvents();
-  const fromHash = location.hash.slice(1);
-  if (fromHash in TOOL_FOR_TAB) state.tab = fromHash;
-  updateTabs();
+  initSidebar();
+  observeSections();
   if (location.protocol === "file:") {
     setStatus("error", "Needs a web server");
-    $("#output").innerHTML = `<div class="empty-state"><strong>Open this page through a web server</strong>
+    $("#overview .output").innerHTML = `<div class="empty-state"><strong>Open this page through a web server</strong>
       Browsers block it from loading the Python files when opened directly from disk.
       In the project folder run <code>python3 main.py --web</code>.</div>`;
     return;
@@ -161,7 +189,10 @@ async function start() {
     pyodide.runPython("import sys; sys.path.insert(0, '/app')");
     bridge = pyodide.pyimport("bridge");
 
-    renderMotifChips(call("info").motifs);
+    const info = call("info");
+    renderMotifChips(info.motifs);
+    $("#footer-version").textContent = `bioseq v${info.version}`;
+    $("#footer-version").hidden = false;
     setStatus("ready", "Ready");
     setEngineReady(true);
     if ($("#seq-input").value.trim()) analyzeInput();
@@ -169,7 +200,7 @@ async function start() {
   } catch (err) {
     console.error(err);
     setStatus("error", "Engine failed to load");
-    $("#output").innerHTML = `<div class="empty-state"><strong>The analysis engine could not start</strong>
+    $("#overview .output").innerHTML = `<div class="empty-state"><strong>The analysis engine could not start</strong>
       ${esc(err.message || err)}.<br>Check your internet connection and reload the page.</div>`;
   }
 }
@@ -192,7 +223,6 @@ function analyzeInput() {
     showInputMsg("error", result.error);
     return;
   }
-  const wasFastq = state.format === "fastq";
   state.records = result.records;
   state.format = result.format;
   if (!state.records.some(r => r.id === state.selected)) state.selected = state.records[0].id;
@@ -203,9 +233,11 @@ function analyzeInput() {
     : `Loaded ${plural(state.records.length, "sequence")}.`;
   showInputMsg(result.truncated ? "warn" : "ok", loaded +
     (rna ? ` ${rna === state.records.length ? "RNA was" : `${plural(rna, "RNA sequence")} were`} read as DNA (U → T).` : ""));
-  if (result.format === "fastq" && !wasFastq) state.tab = "quality";
+  const fastq = result.format === "fastq";
+  $("#quality").hidden = !fastq;
+  $('.side-nav [data-section="quality"]').parentElement.hidden = !fastq;
   renderRecords();
-  renderTool();
+  invalidate(SECTIONS);
 }
 
 async function readFile(file) {
@@ -218,7 +250,14 @@ async function readFile(file) {
   }
 }
 
+function selectRecord(id) {
+  state.selected = id;
+  renderRecords();
+  invalidate(RECORD_SECTIONS);
+}
+
 function renderRecords() {
+  renderRecordSelect();
   const list = $("#record-list");
   $("#record-count").textContent = state.records.length ? plural(state.records.length, "sequence") : "";
   if (!state.records.length) {
@@ -240,6 +279,22 @@ function renderRecords() {
       : "");
 }
 
+function renderRecordSelect() {
+  const select = $("#record-select");
+  select.disabled = !state.records.length;
+  if (!state.records.length) {
+    select.innerHTML = `<option>Nothing loaded</option>`;
+    return;
+  }
+  const shown = state.records.slice(0, RECORD_LIST_LIMIT);
+  if (!shown.some(r => r.id === state.selected)) {
+    const sel = state.records.find(r => r.id === state.selected);
+    if (sel) shown.push(sel);
+  }
+  select.innerHTML = shown.map(r =>
+    `<option value="${esc(r.id)}"${r.id === state.selected ? " selected" : ""}>${esc(r.id)} · ${fmt(r.length)} bp</option>`).join("");
+}
+
 function renderMotifChips(motifs) {
   $("#motif-chips").innerHTML = Object.entries(motifs).map(([name, motif]) =>
     `<button type="button" data-motif="${esc(name)}">${esc(name)} <span class="chip-seq">${esc(motif)}</span></button>`
@@ -257,40 +312,83 @@ function params() {
   };
 }
 
-function updateTabs() {
-  if (location.hash.slice(1) !== state.tab) history.replaceState(null, "", `#${state.tab}`);
-  $$(".tabs [data-tab]").forEach(t => {
-    const active = t.dataset.tab === state.tab;
-    t.setAttribute("aria-selected", String(active));
-    if (active && t.scrollIntoView) t.scrollIntoView({ block: "nearest", inline: "nearest" });
-  });
-  $$(".controls").forEach(c => { c.hidden = !c.dataset.for.split(" ").includes(state.tab); });
+// Sections are drawn lazily: a change marks them dirty, and a dirty section
+// is drawn once it is on or near the screen. This keeps large FASTQ files
+// (thousands of reads) from computing every analysis up front.
+const dirty = new Set();
+const nearScreen = new Set();
+
+function invalidate(ids) {
+  ids.forEach(id => dirty.add(id));
+  flush();
 }
 
-function renderTool() {
-  updateTabs();
-  const out = $("#output");
-  if (!bridge) return;
-  copies = [];
-  downloads = {};
-  if (!state.records.length) {
-    out.innerHTML = `<div class="empty-state"><strong>No sequences loaded</strong>
-      Paste a sequence on the left and press Analyze, or try the example.</div>`;
+function flush() {
+  for (const id of SECTIONS) {
+    if (dirty.has(id) && nearScreen.has(id)) {
+      dirty.delete(id);
+      renderSection(id);
+    }
+  }
+}
+
+function observeSections() {
+  if (!("IntersectionObserver" in window)) {
+    SECTIONS.forEach(id => nearScreen.add(id));
     return;
   }
-  const result = call("run", TOOL_FOR_TAB[state.tab], state.selected || "", JSON.stringify(params()));
+  const near = new IntersectionObserver(entries => {
+    entries.forEach(e => { if (e.isIntersecting) nearScreen.add(e.target.id); else nearScreen.delete(e.target.id); });
+    flush();
+  }, { rootMargin: "600px 0px" });
+  // Highlight the menu entry of the section that crosses the upper third of the screen.
+  const spy = new IntersectionObserver(entries => {
+    entries.forEach(e => {
+      if (!e.isIntersecting) return;
+      $$(".side-nav a").forEach(a => a.classList.toggle("active", a.dataset.section === e.target.id));
+    });
+  }, { rootMargin: "-30% 0px -65% 0px" });
+  SECTIONS.forEach(id => near.observe($(`#${id}`)));
+  ["input", ...SECTIONS].forEach(id => spy.observe($(`#${id}`)));
+}
+
+function sectionTitle(id) {
+  return $(`#${id} .sec-head h2`).dataset.title ||= $(`#${id} .sec-head h2`).textContent;
+}
+
+function renderSection(id) {
+  if (!bridge) return;
+  const el = $(`#${id}`);
+  const out = $(".output", el);
+  (ownedKeys[id] || []).forEach(key => { delete copies[key]; delete downloads[key]; });
+  ownedKeys[id] = [];
+  current = { id, out, head: "" };
+  const title = sectionTitle(id);
+  const plainHead = `<div class="out-head"><h2 data-title="${esc(title)}">${esc(title)}</h2></div>`;
+  if (!state.records.length) {
+    $(".sec-head", el).innerHTML = plainHead;
+    out.innerHTML = `<p class="muted">Paste a sequence above and press Analyze, or try the example.</p>`;
+    return;
+  }
+  const result = call("run", TOOL_FOR_SECTION[id], state.selected || "", JSON.stringify(params()));
   if (!result.ok) {
+    $(".sec-head", el).innerHTML = plainHead;
     out.innerHTML = `<div class="msg error">${esc(result.error)}</div>`;
     return;
   }
-  out.innerHTML = RENDER[state.tab](result);
+  const body = RENDER[id](result);
+  $(".sec-head", el).innerHTML = current.head || plainHead;
+  out.innerHTML = body;
 }
 
+// Builds the section's heading row (title, record name, action buttons). It is
+// placed above the section's controls, so it returns nothing into the body.
 function head(title, actions = "") {
   const rec = state.records.find(r => r.id === state.selected);
-  const sub = DATASET_TABS.includes(state.tab) ? "" :
+  const sub = DATASET_SECTIONS.includes(current.id) ? "" :
     `<span class="sub">${esc(rec.id)} · ${fmt(rec.length)} bp</span>`;
-  return `<div class="out-head"><h2>${esc(title)}${sub}</h2><div class="actions">${actions}</div></div>`;
+  current.head = `<div class="out-head"><h2 data-title="${esc(sectionTitle(current.id))}">${esc(title)}${sub}</h2><div class="actions">${actions}</div></div>`;
+  return "";
 }
 
 function formatSeq(seq, { stops = false } = {}) {
@@ -352,7 +450,7 @@ function niceStep(raw) {
 // Linear map of features along the sequence: + strand above the axis, - below.
 function featureMap(length, features, { ticks = false } = {}) {
   if (!length) return "";
-  const W = Math.max(300, Math.floor($("#output").clientWidth - 40));
+  const W = chartWidth();
   const pad = 14, laneH = 16, featH = 11, maxLanes = 6;
   const scale = (W - 2 * pad) / length;
   const x = pos => pad + pos * scale;
@@ -415,7 +513,7 @@ function featureMap(length, features, { ticks = false } = {}) {
 // Line chart of one value along the sequence, with optional shaded regions.
 function lineChart(length, points, { label, min, max, digits = 0, unit = "", zero = false, bands = [] }) {
   if (!points.length) return "";
-  const W = Math.max(300, Math.floor($("#output").clientWidth - 40));
+  const W = chartWidth();
   const H = 120, left = 44, right = 10, top = 8, bottom = 22;
   const x = pos => left + (pos / length) * (W - left - right);
   const y = v => top + (1 - (v - min) / (max - min)) * (H - top - bottom);
@@ -438,7 +536,7 @@ function lineChart(length, points, { label, min, max, digits = 0, unit = "", zer
 // Per-position quality box plot in the style of FastQC: whiskers 10th-90th
 // percentile, box 25th-75th, median tick, and a line through the means.
 function qualityPlot(positions, maxLength) {
-  const W = Math.max(300, Math.floor($("#output").clientWidth - 40));
+  const W = chartWidth();
   const H = 230, left = 40, right = 10, top = 8, bottom = 26;
   const qMax = Math.max(41, ...positions.map(p => p.p90));
   const plotW = W - left - right;
@@ -471,7 +569,7 @@ function qualityPlot(positions, maxLength) {
 }
 
 function histogram(bars, { label, xLabel }) {
-  const W = Math.max(300, Math.floor($("#output").clientWidth - 40));
+  const W = chartWidth();
   const H = 140, left = 40, right = 10, top = 8, bottom = 26;
   const max = Math.max(1, ...bars.map(b => b.value));
   const bw = (W - left - right) / bars.length;
@@ -533,7 +631,7 @@ const RENDER = {
     const rec = state.selected;
     if (!r.orfs.length) {
       return head("Open reading frames") +
-        `<div class="empty-state"><strong>No ORFs of at least ${fmt(r.min_orf)} nt</strong>Try a lower minimum length above.</div>`;
+        `<div class="empty-state"><strong>No ORFs of at least ${fmt(r.min_orf)} nt</strong>Try a lower minimum length.</div>`;
     }
     const csv = downloadButton("CSV", () => [`${safeName(rec)}_orfs.csv`, toCsv([
       ["start", "end", "strand", "length_nt", "length_aa", "mol_weight_da", "protein"],
@@ -570,7 +668,7 @@ const RENDER = {
     const rec = state.selected;
     if (!r.n_orfs) {
       return head("Codon usage") +
-        `<div class="empty-state"><strong>No ORFs of at least ${fmt(r.min_orf)} nt</strong>Codon usage is counted inside ORFs. Try a lower minimum length above.</div>`;
+        `<div class="empty-state"><strong>No ORFs of at least ${fmt(r.min_orf)} nt</strong>Codon usage is counted inside ORFs. Try a lower minimum length.</div>`;
     }
     const csv = downloadButton("CSV", () => [`${safeName(rec)}_codon_usage.csv`, toCsv([
       ["amino_acid", "codon", "count", "fraction_of_amino_acid"],
@@ -743,7 +841,7 @@ const RENDER = {
         ${tile("Mean quality after", `Q${fmt(a.mean_quality, 1)}`, "", `was Q${fmt(s.mean_quality, 1)}`)}
       </div>
       <div class="actions trim-actions">${trimmed}</div>
-      <p class="note">Each read is also loaded as a sequence on the left, so the other tabs work on single reads. The whole set is included in <strong>All sequences</strong>.</p>`;
+      <p class="note">Each read is also loaded as a sequence, so the other sections work on single reads: pick one in the menu or the Loaded list. The whole set is included in <strong>All sequences</strong>.</p>`;
   },
 
   report(r) {
@@ -767,6 +865,37 @@ const RENDER = {
       ], rows, { rowAttrs: i => `class="clickable" data-select="${esc(r.rows[i].id)}"` });
   },
 };
+
+// ------------------------------------------------------------------ sidebar
+
+// On wide screens the menu is a column that collapses to icons (remembered
+// per browser); on narrow screens it slides in over the page.
+function initSidebar() {
+  let collapsed = false;
+  try { collapsed = localStorage.getItem("bioseq.navCollapsed") === "1"; } catch { /* storage blocked */ }
+  document.body.classList.toggle("nav-collapsed", collapsed);
+  const sync = () => {
+    const open = NARROW.matches ? document.body.classList.contains("nav-open") : !document.body.classList.contains("nav-collapsed");
+    $("#menu-toggle").setAttribute("aria-expanded", String(open));
+    $("#backdrop").hidden = !(NARROW.matches && open);
+  };
+  const closeOverlay = () => { document.body.classList.remove("nav-open"); sync(); };
+  $("#menu-toggle").addEventListener("click", () => {
+    if (NARROW.matches) {
+      document.body.classList.toggle("nav-open");
+    } else {
+      const now = document.body.classList.toggle("nav-collapsed");
+      try { localStorage.setItem("bioseq.navCollapsed", now ? "1" : "0"); } catch { /* storage blocked */ }
+      invalidate(CHART_SECTIONS);  // the content got wider or narrower
+    }
+    sync();
+  });
+  $("#backdrop").addEventListener("click", closeOverlay);
+  $(".side-nav").addEventListener("click", e => { if (e.target.closest("a") && NARROW.matches) closeOverlay(); });
+  document.addEventListener("keydown", e => { if (e.key === "Escape" && document.body.classList.contains("nav-open")) closeOverlay(); });
+  NARROW.addEventListener("change", () => { document.body.classList.remove("nav-open"); sync(); });
+  sync();
+}
 
 // ------------------------------------------------------------------- events
 
@@ -797,19 +926,9 @@ function bindEvents() {
 
   $("#record-list").addEventListener("click", e => {
     const b = e.target.closest("button[data-id]");
-    if (!b) return;
-    state.selected = b.dataset.id;
-    if (DATASET_TABS.includes(state.tab)) state.tab = "overview";
-    renderRecords();
-    renderTool();
+    if (b) selectRecord(b.dataset.id);
   });
-
-  $(".tabs").addEventListener("click", e => {
-    const t = e.target.closest("[data-tab]");
-    if (!t) return;
-    state.tab = t.dataset.tab;
-    renderTool();
-  });
+  $("#record-select").addEventListener("change", e => selectRecord(e.target.value));
 
   $("#frame-picker").addEventListener("click", e => {
     const b = e.target.closest("[data-frame]");
@@ -819,13 +938,24 @@ function bindEvents() {
     const all = state.frame === "all";
     $("#to-stop").disabled = all;
     $("#to-stop-wrap").classList.toggle("disabled", all);
-    renderTool();
+    invalidate(AFFECTS.frame);
   });
-  $("#to-stop").addEventListener("change", e => { state.toStop = e.target.checked; renderTool(); });
+  $("#to-stop").addEventListener("change", e => { state.toStop = e.target.checked; invalidate(AFFECTS.toStop); });
 
-  const rerender = debounce(renderTool, 300);
-  const bindNumber = (sel, key) => $(sel).addEventListener("input", e => { state[key] = e.target.value; rerender(); });
-  bindNumber("#min-orf", "minOrf");
+  const pending = new Set();
+  const rerender = debounce(() => { invalidate([...pending]); pending.clear(); }, 300);
+  const bindNumber = (sel, key) => $(sel).addEventListener("input", e => {
+    state[key] = e.target.value;
+    AFFECTS[key].forEach(id => pending.add(id));
+    rerender();
+  });
+  // The minimum ORF length appears in several sections; keep the copies in step.
+  $$(".min-orf").forEach(input => input.addEventListener("input", e => {
+    state.minOrf = e.target.value;
+    $$(".min-orf").forEach(other => { if (other !== e.target) other.value = e.target.value; });
+    AFFECTS.minOrf.forEach(id => pending.add(id));
+    rerender();
+  }));
   bindNumber("#k-input", "k");
   bindNumber("#top-input", "top");
   bindNumber("#window-input", "window");
@@ -838,17 +968,17 @@ function bindEvents() {
   $("#motif-form").addEventListener("submit", e => {
     e.preventDefault();
     state.motif = $("#motif-input").value;
-    renderTool();
+    invalidate(AFFECTS.motif);
   });
   $("#motif-chips").addEventListener("click", e => {
     const b = e.target.closest("[data-motif]");
     if (!b) return;
     $("#motif-input").value = b.dataset.motif;
     state.motif = b.dataset.motif;
-    renderTool();
+    invalidate(AFFECTS.motif);
   });
 
-  $("#output").addEventListener("click", e => {
+  $(".content").addEventListener("click", e => {
     const el = e.target.closest("[data-copy], [data-download], [data-select]");
     if (!el) return;
     if ("copy" in el.dataset) {
@@ -857,16 +987,14 @@ function bindEvents() {
     } else if ("download" in el.dataset) {
       saveFile(...downloads[el.dataset.download]());
     } else if ("select" in el.dataset) {
-      state.selected = el.dataset.select;
-      state.tab = "overview";
-      renderRecords();
-      renderTool();
+      selectRecord(el.dataset.select);
+      $("#overview").scrollIntoView();
     }
   });
 
   let lastWidth = window.innerWidth;
   window.addEventListener("resize", debounce(() => {
-    if (window.innerWidth !== lastWidth && ["orfs", "motif", "composition", "quality"].includes(state.tab)) renderTool();
+    if (window.innerWidth !== lastWidth) invalidate(CHART_SECTIONS);
     lastWidth = window.innerWidth;
   }, 200));
 }

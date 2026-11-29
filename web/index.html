@@ -5,14 +5,18 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>bioseq · DNA toolkit</title>
   <meta name="description" content="Analyze DNA and RNA sequences in your browser: FASTQ read quality and trimming, GC content and skew, translation, ORFs, codon usage, restriction sites, motif search, k-mers, CpG islands, melting temperature and molecular weight.">
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230f766e'/%3E%3Cpath d='M10 6c0 7 12 13 12 20M22 6c0 7-12 13-12 20M12 11h8M12 21h8' stroke='white' stroke-width='2.4' fill='none' stroke-linecap='round'/%3E%3C/svg%3E">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%232563eb'/%3E%3Cpath d='M10 6c0 7 12 13 12 20M22 6c0 7-12 13-12 20M12 11h8M12 21h8' stroke='white' stroke-width='2.4' fill='none' stroke-linecap='round'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="style.css">
   <script src="https://cdn.jsdelivr.net/pyodide/v0.26.4/full/pyodide.js" defer></script>
   <script src="app.js" defer></script>
 </head>
 <body>
+  <div class="topbar-band">
   <header class="topbar">
     <div class="brand">
+      <button id="menu-toggle" class="menu-toggle" aria-controls="sidebar" aria-expanded="true" aria-label="Toggle menu">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+      </button>
       <svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7"/><path d="M10 6c0 7 12 13 12 20M22 6c0 7-12 13-12 20M12 11h8M12 21h8"/></svg>
       <div>
         <h1>bioseq</h1>
@@ -21,111 +25,73 @@
     </div>
     <div id="status" class="status loading" role="status"><span class="dot"></span><span class="label">Starting…</span></div>
   </header>
+  </div>
 
-  <main class="layout">
-    <aside class="panel input-panel">
-      <div class="panel-head">
-        <h2>Your sequences</h2>
-        <button id="btn-clear" class="ghost small">Clear</button>
+  <div class="shell">
+    <nav id="sidebar" class="sidebar" aria-label="Sections">
+      <div class="side-picker">
+        <label class="field-label" for="record-select">Analyzing</label>
+        <select id="record-select" disabled><option>Nothing loaded</option></select>
       </div>
-      <p class="hint">Paste a DNA or RNA sequence, FASTA or FASTQ text, or drop a file here.</p>
-      <textarea id="seq-input" spellcheck="false" autocomplete="off"
-        placeholder="&gt;my_gene description&#10;ATGGCTAGCAAAGGAGAAGAACTTTTC..."></textarea>
-      <div class="button-row">
-        <button id="btn-analyze" class="primary" disabled>Analyze</button>
-        <label class="button" id="btn-upload">Upload file
-          <input id="file-input" type="file" accept=".fa,.fasta,.fna,.ffn,.fas,.seq,.fastq,.fq,.txt" hidden>
-        </label>
-        <button id="btn-example" disabled>Example</button>
-      </div>
-      <div id="input-msg" class="msg" hidden></div>
+      <ul class="side-nav">
+        <li><a href="#input" data-section="input" title="Your sequences"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6v3H9zM7 4.5H5V21h14V4.5h-2M8 11h8M8 15h6"/></svg><span class="nav-label">Your sequences</span></a></li>
+        <li><a href="#overview" data-section="overview" title="Overview"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"/></svg><span class="nav-label">Overview</span></a></li>
+        <li hidden><a href="#quality" data-section="quality" title="Read quality"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20v-8M10 20V5M15 20v-6M20 20V9M3 20h18"/></svg><span class="nav-label">Read quality</span></a></li>
+        <li><a href="#translation" data-section="translation" title="Translation"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h14l-3-3M20 16H6l3 3"/></svg><span class="nav-label">Translation</span></a></li>
+        <li><a href="#orfs" data-section="orfs" title="ORFs"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8h12l4 4-4 4H3z"/></svg><span class="nav-label">ORFs</span></a></li>
+        <li><a href="#codons" data-section="codons" title="Codon usage"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4zM4 10h16M4 15h16M10 5v14"/></svg><span class="nav-label">Codon usage</span></a></li>
+        <li><a href="#motif" data-section="motif" title="Motif search"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10.5 17a6.5 6.5 0 1 1 0-13 6.5 6.5 0 0 1 0 13zM15.5 15.5 20 20"/></svg><span class="nav-label">Motif search</span></a></li>
+        <li><a href="#kmers" data-section="kmers" title="K-mers"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4 7 20M17 4l-2 16M4 9h16M3 15h16"/></svg><span class="nav-label">K-mers</span></a></li>
+        <li><a href="#composition" data-section="composition" title="Composition"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17l5-6 4 4 4-7 5 5"/></svg><span class="nav-label">Composition</span></a></li>
+        <li><a href="#properties" data-section="properties" title="Tm &amp; weight"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4.5a2 2 0 0 1 4 0V14a4 4 0 1 1-4 0zM12 11v6"/></svg><span class="nav-label">Tm &amp; weight</span></a></li>
+        <li><a href="#report" data-section="report" title="All sequences"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01"/></svg><span class="nav-label">All sequences</span></a></li>
+      </ul>
+    </nav>
+    <div class="backdrop" id="backdrop" hidden></div>
 
-      <div class="records-head">
-        <h3>Loaded</h3>
-        <span id="record-count" class="muted"></span>
-      </div>
-      <ul id="record-list" class="record-list"><li class="muted empty">Nothing loaded yet.</li></ul>
-    </aside>
-
-    <section class="panel tools-panel">
-      <nav class="tabs" role="tablist" aria-label="Analysis">
-        <button role="tab" data-tab="overview" aria-selected="true">Overview</button>
-        <button role="tab" data-tab="translation">Translation</button>
-        <button role="tab" data-tab="orfs">ORFs</button>
-        <button role="tab" data-tab="codons">Codon usage</button>
-        <button role="tab" data-tab="motif">Motif search</button>
-        <button role="tab" data-tab="kmers">K-mers</button>
-        <button role="tab" data-tab="composition">Composition</button>
-        <button role="tab" data-tab="properties">Tm &amp; weight</button>
-        <button role="tab" data-tab="quality">Read quality</button>
-        <button role="tab" data-tab="report">All sequences</button>
-      </nav>
-
-      <div class="controls" data-for="translation" hidden>
-        <div class="field">
-          <span class="field-label">Reading frame</span>
-          <div class="segmented" id="frame-picker">
-            <button data-frame="1" class="active">+1</button>
-            <button data-frame="2">+2</button>
-            <button data-frame="3">+3</button>
-            <button data-frame="all">All six</button>
+    <main class="content">
+    <section id="input" class="panel input-panel" aria-label="Your sequences">
+      <div class="input-grid">
+        <div>
+          <div class="panel-head">
+            <h2>Your sequences</h2>
+            <button id="btn-clear" class="ghost small">Clear</button>
           </div>
+          <p class="hint">Paste a DNA or RNA sequence, FASTA or FASTQ text, or drop a file here.</p>
+          <textarea id="seq-input" spellcheck="false" autocomplete="off"
+            placeholder="&gt;my_gene description&#10;ATGGCTAGCAAAGGAGAAGAACTTTTC..."></textarea>
+          <div class="button-row">
+            <button id="btn-analyze" class="primary" disabled>Analyze</button>
+            <label class="button" id="btn-upload">Upload file
+              <input id="file-input" type="file" accept=".fa,.fasta,.fna,.ffn,.fas,.seq,.fastq,.fq,.txt" hidden>
+            </label>
+            <button id="btn-example" disabled>Example</button>
+          </div>
+          <div id="input-msg" class="msg" hidden></div>
         </div>
-        <label class="check" id="to-stop-wrap"><input type="checkbox" id="to-stop"> Stop at first stop codon</label>
-      </div>
-
-      <div class="controls" data-for="orfs codons properties report" hidden>
-        <label class="field">
-          <span class="field-label">Minimum ORF length</span>
-          <span class="input-unit"><input type="number" id="min-orf" min="3" step="3" value="30" inputmode="numeric"> nt</span>
-        </label>
-        <p class="hint inline">An ORF runs from ATG to a stop codon, searched in all 3 frames on both strands.</p>
-      </div>
-
-      <div class="controls" data-for="motif" hidden>
-        <form id="motif-form" class="field grow">
-          <label class="field-label" for="motif-input">Motif or site name</label>
-          <div class="search-row">
-            <input id="motif-input" type="text" value="GAATTC" spellcheck="false" autocomplete="off" placeholder="e.g. GAATTC, TATAWAW or EcoRI">
-            <button type="submit" class="primary">Search</button>
+        <div>
+          <div class="records-head">
+            <h3>Loaded</h3>
+            <span id="record-count" class="muted"></span>
           </div>
-        </form>
-        <div class="chips" id="motif-chips"></div>
-        <p class="hint inline">IUPAC codes work: R = A/G · Y = C/T · W = A/T · S = C/G · K = G/T · M = A/C · N = any base.</p>
+          <ul id="record-list" class="record-list"><li class="muted empty">Nothing loaded yet.</li></ul>
+        </div>
       </div>
+    </section>
 
-      <div class="controls" data-for="kmers" hidden>
-        <label class="field">
-          <span class="field-label">k-mer length</span>
-          <input type="number" id="k-input" min="1" max="20" value="3" inputmode="numeric">
-        </label>
-        <label class="field">
-          <span class="field-label">Show top</span>
-          <input type="number" id="top-input" min="1" value="10" inputmode="numeric">
-        </label>
+    <section id="overview" class="panel tool" aria-label="Overview">
+      <div class="sec-head"><div class="out-head"><h2>Overview</h2></div></div>
+      <div class="output" aria-live="polite">
+        <div class="placeholder">
+          <div class="spinner"></div>
+          <p>Loading the analysis engine. The first visit downloads about 10&nbsp;MB, and later visits are faster.</p>
+        </div>
       </div>
+    </section>
 
-      <div class="controls" data-for="composition" hidden>
-        <label class="field">
-          <span class="field-label">Window size</span>
-          <span class="input-unit"><input type="number" id="window-input" min="1" value="100" inputmode="numeric"> bp</span>
-        </label>
-        <p class="hint inline">Smaller windows show more detail; larger ones smooth out noise in long sequences.</p>
-      </div>
-
-      <div class="controls" data-for="properties" hidden>
-        <label class="field">
-          <span class="field-label">Na⁺</span>
-          <span class="input-unit"><input type="number" id="na-input" min="1" step="any" value="50" inputmode="decimal"> mM</span>
-        </label>
-        <label class="field">
-          <span class="field-label">Primer</span>
-          <span class="input-unit"><input type="number" id="oligo-input" min="1" step="any" value="250" inputmode="decimal"> nM</span>
-        </label>
-        <p class="hint inline">Used by the nearest-neighbor Tm. Typical PCR: 50 mM Na⁺, 250 nM primer.</p>
-      </div>
-
-      <div class="controls" data-for="quality" hidden>
+    <section id="quality" class="panel tool" hidden aria-label="Read quality">
+      <div class="sec-head"><div class="out-head"><h2>Read quality</h2></div></div>
+      <div class="controls">
         <label class="field">
           <span class="field-label">Trim below</span>
           <span class="input-unit">Q <input type="number" id="trim-q-input" min="1" max="41" value="20" inputmode="numeric"></span>
@@ -139,19 +105,155 @@
           <span class="input-unit"><input type="number" id="min-length-input" min="1" value="36" inputmode="numeric"> bp</span>
         </label>
       </div>
-
-      <div id="output" class="output" aria-live="polite">
-        <div class="placeholder">
-          <div class="spinner"></div>
-          <p>Loading the analysis engine. The first visit downloads about 10&nbsp;MB, and later visits are faster.</p>
-        </div>
-      </div>
+      <div class="output" aria-live="polite"></div>
     </section>
-  </main>
 
-  <footer class="footer">
-    Everything runs in your browser. Your sequences are never uploaded anywhere.
-    <span class="sep">·</span> Powered by the bioseq Python package and Pyodide.
+    <section id="translation" class="panel tool" aria-label="Translation">
+      <div class="sec-head"><div class="out-head"><h2>Translation</h2></div></div>
+      <div class="controls">
+        <div class="field">
+          <span class="field-label">Reading frame</span>
+          <div class="segmented" id="frame-picker">
+            <button data-frame="1" class="active">+1</button>
+            <button data-frame="2">+2</button>
+            <button data-frame="3">+3</button>
+            <button data-frame="all">All six</button>
+          </div>
+        </div>
+        <label class="check" id="to-stop-wrap"><input type="checkbox" id="to-stop"> Stop at first stop codon</label>
+      </div>
+      <div class="output" aria-live="polite"></div>
+    </section>
+
+    <section id="orfs" class="panel tool" aria-label="Open reading frames">
+      <div class="sec-head"><div class="out-head"><h2>Open reading frames</h2></div></div>
+      <div class="controls">
+        <label class="field">
+          <span class="field-label">Minimum ORF length</span>
+          <span class="input-unit"><input type="number" class="min-orf" min="3" step="3" value="30" inputmode="numeric"> nt</span>
+        </label>
+        <p class="hint inline">An ORF runs from ATG to a stop codon, searched in all 3 frames on both strands.</p>
+      </div>
+      <div class="output" aria-live="polite"></div>
+    </section>
+
+    <section id="codons" class="panel tool" aria-label="Codon usage">
+      <div class="sec-head"><div class="out-head"><h2>Codon usage</h2></div></div>
+      <div class="controls">
+        <label class="field">
+          <span class="field-label">Minimum ORF length</span>
+          <span class="input-unit"><input type="number" class="min-orf" min="3" step="3" value="30" inputmode="numeric"> nt</span>
+        </label>
+        <p class="hint inline">An ORF runs from ATG to a stop codon, searched in all 3 frames on both strands.</p>
+      </div>
+      <div class="output" aria-live="polite"></div>
+    </section>
+
+    <section id="motif" class="panel tool" aria-label="Motif search">
+      <div class="sec-head"><div class="out-head"><h2>Motif search</h2></div></div>
+      <div class="controls">
+        <form id="motif-form" class="field grow">
+          <label class="field-label" for="motif-input">Motif or site name</label>
+          <div class="search-row">
+            <input id="motif-input" type="text" value="GAATTC" spellcheck="false" autocomplete="off" placeholder="e.g. GAATTC, TATAWAW or EcoRI">
+            <button type="submit" class="primary">Search</button>
+          </div>
+        </form>
+        <div class="chips" id="motif-chips"></div>
+        <p class="hint inline">IUPAC codes work: R = A/G · Y = C/T · W = A/T · S = C/G · K = G/T · M = A/C · N = any base.</p>
+      </div>
+      <div class="output" aria-live="polite"></div>
+    </section>
+
+    <section id="kmers" class="panel tool" aria-label="K-mer counts">
+      <div class="sec-head"><div class="out-head"><h2>K-mer counts</h2></div></div>
+      <div class="controls">
+        <label class="field">
+          <span class="field-label">k-mer length</span>
+          <input type="number" id="k-input" min="1" max="20" value="3" inputmode="numeric">
+        </label>
+        <label class="field">
+          <span class="field-label">Show top</span>
+          <input type="number" id="top-input" min="1" value="10" inputmode="numeric">
+        </label>
+      </div>
+      <div class="output" aria-live="polite"></div>
+    </section>
+
+    <section id="composition" class="panel tool" aria-label="Composition">
+      <div class="sec-head"><div class="out-head"><h2>Composition</h2></div></div>
+      <div class="controls">
+        <label class="field">
+          <span class="field-label">Window size</span>
+          <span class="input-unit"><input type="number" id="window-input" min="1" value="100" inputmode="numeric"> bp</span>
+        </label>
+        <p class="hint inline">Smaller windows show more detail; larger ones smooth out noise in long sequences.</p>
+      </div>
+      <div class="output" aria-live="polite"></div>
+    </section>
+
+    <section id="properties" class="panel tool" aria-label="Melting temperature &amp; molecular weight">
+      <div class="sec-head"><div class="out-head"><h2>Melting temperature &amp; molecular weight</h2></div></div>
+      <div class="controls">
+        <label class="field">
+          <span class="field-label">Na⁺</span>
+          <span class="input-unit"><input type="number" id="na-input" min="1" step="any" value="50" inputmode="decimal"> mM</span>
+        </label>
+        <label class="field">
+          <span class="field-label">Primer</span>
+          <span class="input-unit"><input type="number" id="oligo-input" min="1" step="any" value="250" inputmode="decimal"> nM</span>
+        </label>
+        <p class="hint inline">Used by the nearest-neighbor Tm. Typical PCR: 50 mM Na⁺, 250 nM primer.</p>
+      </div>
+      <div class="output" aria-live="polite"></div>
+    </section>
+
+    <section id="report" class="panel tool" aria-label="All sequences">
+      <div class="sec-head"><div class="out-head"><h2>All sequences</h2></div></div>
+      <div class="controls">
+        <label class="field">
+          <span class="field-label">Minimum ORF length</span>
+          <span class="input-unit"><input type="number" class="min-orf" min="3" step="3" value="30" inputmode="numeric"> nt</span>
+        </label>
+        <p class="hint inline">An ORF runs from ATG to a stop codon, searched in all 3 frames on both strands.</p>
+      </div>
+      <div class="output" aria-live="polite"></div>
+    </section>
+    </main>
+  </div>
+
+  <footer class="site-footer">
+    <div class="footer-inner">
+      <div class="footer-brand">
+        <div class="footer-logo">
+          <svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7"/><path d="M10 6c0 7 12 13 12 20M22 6c0 7-12 13-12 20M12 11h8M12 21h8"/></svg>
+          <span>bioseq</span>
+        </div>
+        <p>A DNA sequence toolkit that runs in your browser.</p>
+      </div>
+      <nav class="footer-col" aria-label="Project">
+        <h2>Project</h2>
+        <ul>
+          <li><a href="https://github.com/DCN-Bioinformatics/BasicBioSet" target="_blank" rel="noopener">Source code on GitHub</a></li>
+          <li><a href="https://github.com/DCN-Bioinformatics/BasicBioSet/issues/new" target="_blank" rel="noopener">Report a problem</a></li>
+          <li><a href="https://github.com/DCN-Bioinformatics/BasicBioSet/issues" target="_blank" rel="noopener">Open issues</a></li>
+        </ul>
+      </nav>
+      <nav class="footer-col" aria-label="Guides">
+        <h2>Guides</h2>
+        <ul>
+          <li><a href="https://github.com/DCN-Bioinformatics/BasicBioSet/blob/main/guias/Bioseq_web_guide.md" target="_blank" rel="noopener">Step-by-step guide (English)</a></li>
+          <li><a href="https://github.com/DCN-Bioinformatics/BasicBioSet/blob/main/guias/Guia_web_bioseq.md" target="_blank" rel="noopener">Step-by-step guide (Spanish)</a></li>
+          <li><a href="https://github.com/DCN-Bioinformatics/BasicBioSet/blob/main/docs/SELF_HOSTING.md" target="_blank" rel="noopener">Host your own copy</a></li>
+        </ul>
+      </nav>
+    </div>
+    <div class="footer-bottom">
+      <span>Made by <a href="https://github.com/DCN-Bioinformatics" target="_blank" rel="noopener">DCN-Bioinformatics</a></span>
+      <span><a href="https://github.com/DCN-Bioinformatics/BasicBioSet/blob/main/LICENSE" target="_blank" rel="noopener">CC0 1.0</a>: free to use, public domain</span>
+      <span id="footer-version" hidden></span>
+      <span>Powered by <a href="https://pyodide.org" target="_blank" rel="noopener">Pyodide</a></span>
+    </div>
   </footer>
 </body>
 </html>

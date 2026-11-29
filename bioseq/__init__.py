@@ -1,5 +1,7 @@
 """bioseq: a small toolkit for basic DNA sequence analysis."""
 
+__version__ = "1.0.0"
+
 from .composition import (
     at_skew,
     cpg_obs_exp,

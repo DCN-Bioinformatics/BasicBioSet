@@ -16,6 +16,14 @@ def call(fn, *args):
     return json.loads(getattr(bridge, fn)(*args))
 
 
+class TestInfo(unittest.TestCase):
+    def test_info_reports_version(self):
+        result = call("info")
+        self.assertTrue(result["ok"])
+        self.assertRegex(result["version"], r"^\d+\.\d+\.\d+$")
+        self.assertIn("EcoRI", result["motifs"])
+
+
 class TestLoadText(unittest.TestCase):
     def test_fasta(self):
         result = call("load_text", EXAMPLE)
